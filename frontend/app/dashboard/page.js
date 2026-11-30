@@ -1,3 +1,5 @@
+'use client';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Sidebar from '../components/Sidebar';
 
@@ -92,13 +94,291 @@ function StatCard({ item }) {
 }
 
 export default function DashboardPage() {
+
+  const [observations, setObservations] = useState([]);
+  const [incidents, setIncidents] = useState([]);
+  const [selectedState, setSelectedState] = useState('All India');
+const [showNotifications, setShowNotifications] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [officers, setOfficers] = useState([]);
+const [officersLoading, setOfficersLoading] = useState(true);
+const [officersError, setOfficersError] = useState('');
+const [officerActionId, setOfficerActionId] = useState(null);
+const [officerMessage, setOfficerMessage] = useState('');
+
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        const token = localStorage.getItem('ecotrack_token');
+
+        if (!token) {
+          setError('Authentication token not found.');
+          return;
+        }
+
+        const headers = {
+          Authorization: `Bearer ${token}`,
+        };
+
+        const [observationResponse, incidentResponse] =
+          await Promise.all([
+            fetch('http://localhost:5000/api/observations', {
+              method: 'GET',
+              headers,
+            }),
+            fetch('http://localhost:5000/api/incidents', {
+              method: 'GET',
+              headers,
+            }),
+          ]);
+
+        const observationResult = await observationResponse.json();
+        const incidentResult = await incidentResponse.json();
+
+        if (!observationResponse.ok || !observationResult.success) {
+          throw new Error(
+            observationResult.message || 'Unable to fetch observations.'
+          );
+        }
+
+        if (!incidentResponse.ok || !incidentResult.success) {
+          throw new Error(
+            incidentResult.message || 'Unable to fetch incidents.'
+          );
+        }
+
+        const observationList = Array.isArray(observationResult.data)
+          ? observationResult.data
+          : observationResult.data?.observations || [];
+
+        const incidentList = Array.isArray(incidentResult.data)
+          ? incidentResult.data
+          : incidentResult.data?.incidents || [];
+
+        setObservations(observationList);
+        setIncidents(incidentList);
+      } catch (err) {
+        console.error('Dashboard API error:', err);
+        setError(err.message || 'Unable to load dashboard data.');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchDashboardData();
+  }, []);
+
+  useEffect(() => {
+    const fetchOfficers = async () => {
+        try {
+            const token = localStorage.getItem('ecotrack_token');
+
+            if (!token) {
+                setOfficersError('Authentication token not found.');
+                return;
+            }
+
+            const response = await fetch(
+                'http://localhost:5000/api/auth/officers',
+                {
+                    method: 'GET',
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(
+                    result.message || 'Unable to fetch officers.'
+                );
+            }
+
+            setOfficers(
+                Array.isArray(result.data) ? result.data : []
+            );
+        } catch (err) {
+            console.error('Officer fetch error:', err);
+            setOfficersError(
+                err.message || 'Unable to load officers.'
+            );
+        } finally {
+            setOfficersLoading(false);
+        }
+    };
+
+    fetchOfficers();
+}, []);
+
+const availableStates = [
+  ...new Set(
+    incidents
+      .map((incident) => incident.state?.trim())
+      .filter(Boolean)
+  ),
+].sort((a, b) => a.localeCompare(b));
+
+const filteredIncidents =
+  selectedState === 'All India'
+    ? incidents
+    : incidents.filter(
+        (incident) => incident.state?.trim() === selectedState
+      );
+
+ const pendingCount = filteredIncidents.filter(
+  (incident) => incident.status === 'PENDING_REVIEW'
+).length;
+
+const resolvedCount = filteredIncidents.filter(
+  (incident) => incident.status === 'RESOLVED'
+).length;
+
+  const stateCounts = incidents.reduce((acc, incident) => {
+  const stateName = incident.state?.trim();
+
+  if (!stateName) return acc;
+
+  acc[stateName] = (acc[stateName] || 0) + 1;
+  return acc;
+}, {});
+
+const states = Object.entries(stateCounts)
+  .map(([name, count]) => ({ name, count }))
+  .sort((a, b) => b.count - a.count);
+
+const maxStateCount = Math.max(
+  ...states.map((state) => state.count),
+  1
+);
+
+const activities = [...incidents]
+  .sort(
+    (a, b) =>
+      new Date(b.updatedAt || b.createdAt) -
+      new Date(a.updatedAt || a.createdAt)
+  )
+  .slice(0, 5)
+  .map((incident) => {
+    const statusLabels = {
+      NEW_OBSERVATION: 'New',
+      PENDING_REVIEW: 'Pending Review',
+      ASSIGNED: 'Assigned',
+      UNDER_INVESTIGATION: 'Investigating',
+      RESOLVED: 'Resolved',
+      DISMISSED: 'Dismissed',
+    };
+
+    const titles = {
+      NEW_OBSERVATION: 'New incident recorded',
+      PENDING_REVIEW: 'Incident pending review',
+      ASSIGNED: 'Incident assigned to field officer',
+      UNDER_INVESTIGATION: 'Incident under investigation',
+      RESOLVED: 'Incident resolution recorded',
+      DISMISSED: 'Incident dismissed',
+    };
+
+    return {
+      title: titles[incident.status] || 'Incident status updated',
+      location: `${incident.district}, ${incident.state}`,
+      time: new Date(
+        incident.updatedAt || incident.createdAt
+      ).toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      status: statusLabels[incident.status] || incident.status,
+      incidentId: incident.incidentId,
+    };
+  });
+
+  const handleOfficerApproval = async (officerId, approvalStatus) => {
+    try {
+        setOfficerActionId(officerId);
+        setOfficerMessage('');
+        setOfficersError('');
+
+        const token = localStorage.getItem('ecotrack_token');
+
+        const response = await fetch(
+            `http://localhost:5000/api/auth/officers/${officerId}/approve`,
+            {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ approvalStatus }),
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(
+                result.message || 'Unable to update officer approval.'
+            );
+        }
+
+        setOfficers((previousOfficers) =>
+            previousOfficers.map((officer) =>
+                officer._id === officerId
+                    ? { ...officer, ...result.data }
+                    : officer
+            )
+        );
+
+        setOfficerMessage(
+            `Officer ${approvalStatus.toLowerCase()} successfully.`
+        );
+    } catch (err) {
+        setOfficersError(err.message);
+    } finally {
+        setOfficerActionId(null);
+    }
+};
+
+  const stats = [
+    {
+      title: 'Total Observations',
+      value: loading ? '...' : observations.length.toLocaleString('en-IN'),
+      change: 'Live',
+      note: 'Database observations',
+      icon: '◉',
+    },
+    {
+      title: 'Total Incidents',
+      value: loading ? '...' : incidents.length.toLocaleString('en-IN'),
+      change: 'Live',
+      note: 'Recorded incidents',
+      icon: '◎',
+    },
+    {
+      title: 'Pending Review',
+      value: loading ? '...' : pendingCount.toLocaleString('en-IN'),
+      change: 'Live',
+      note: 'Awaiting verification',
+      icon: '◷',
+    },
+    {
+      title: 'Resolved Incidents',
+      value: loading ? '...' : resolvedCount.toLocaleString('en-IN'),
+      change: 'Live',
+      note: 'Resolved records',
+      icon: '✓',
+    },
+  ];
   return (
     <div className='min-h-screen bg-[#f1f0e5]'>
       {/* Separate Sidebar Component */}
       <Sidebar />
 
       {/* Main Content */}
-      <main className='min-h-screen lg:ml-64'>
+     <main className='ml-20 min-h-screen min-w-0 transition-[margin] duration-300 peer-data-[collapsed=false]:ml-64'>
         {/* Header */}
         <header className='sticky top-0 z-20 flex min-h-20 flex-wrap items-center justify-between gap-3 border-b border-[#e1e2d4] bg-[#f9f7ed]/95 px-5 py-4 backdrop-blur-md sm:px-8'>
           <div>
@@ -146,6 +426,123 @@ export default function DashboardPage() {
               />
             ))}
           </section>
+
+          {/* District Officer Management */}
+<section className='rounded-2xl border border-[#e1e2d4] bg-[#f9f7ed] p-5 sm:p-6'>
+    <div className='mb-6 flex flex-wrap items-center justify-between gap-3'>
+        <div>
+            <h3 className='text-lg font-bold text-[#294936]'>
+                District Officer Management
+            </h3>
+            <p className='mt-1 text-sm text-[#82907b]'>
+                Review and manage district officer registrations
+            </p>
+        </div>
+
+        <span className='rounded-full bg-[#f7edda] px-3 py-2 text-xs font-bold text-[#a16d3f]'>
+            Pending: {officers.filter(
+                (officer) => officer.approvalStatus === 'PENDING'
+            ).length}
+        </span>
+    </div>
+
+    {officerMessage && (
+        <div className='mb-4 rounded-lg bg-[#e5ecdd] p-3 text-sm font-semibold text-[#315c45]'>
+            {officerMessage}
+        </div>
+    )}
+
+    {officersError && (
+        <div className='mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700'>
+            {officersError}
+        </div>
+    )}
+
+    {officersLoading ? (
+        <p className='py-6 text-center text-sm text-[#82907b]'>
+            Loading registered officers...
+        </p>
+    ) : officers.length === 0 ? (
+        <p className='py-6 text-center text-sm text-[#82907b]'>
+            No district officers registered yet.
+        </p>
+    ) : (
+        <div className='grid grid-cols-1 gap-4 xl:grid-cols-2'>
+            {officers.map((officer) => (
+                <div
+                    key={officer._id}
+                    className='min-w-0 rounded-xl border border-[#e1e2d4] bg-white p-4 sm:p-5'
+                >
+                    <div className='flex flex-wrap items-start justify-between gap-3'>
+                        <div className='min-w-0'>
+                            <h4 className='break-words font-bold text-[#294936]'>
+                                {officer.name}
+                            </h4>
+                            <p className='mt-1 break-all text-sm text-[#82907b]'>
+                                {officer.email}
+                            </p>
+                        </div>
+
+                        <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${
+                            officer.approvalStatus === 'APPROVED'
+                                ? 'bg-green-100 text-green-700'
+                                : officer.approvalStatus === 'REJECTED'
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-amber-100 text-amber-700'
+                        }`}>
+                            {officer.approvalStatus || 'PENDING'}
+                        </span>
+                    </div>
+
+                    <div className='mt-4 grid grid-cols-1 gap-2 text-sm text-[#52664f] sm:grid-cols-3'>
+                        <p>
+                            <span className='font-semibold'>City:</span>{' '}
+                            {officer.city || 'N/A'}
+                        </p>
+                        <p>
+                            <span className='font-semibold'>District:</span>{' '}
+                            {officer.district || 'N/A'}
+                        </p>
+                        <p>
+                            <span className='font-semibold'>State:</span>{' '}
+                            {officer.state || 'N/A'}
+                        </p>
+                    </div>
+
+                    <div className='mt-5 flex flex-wrap gap-2'>
+                        {officer.approvalStatus !== 'APPROVED' && (
+                            <button
+                                onClick={() => handleOfficerApproval(
+                                    officer._id,
+                                    'APPROVED'
+                                )}
+                                disabled={officerActionId === officer._id}
+                                className='flex-1 rounded-lg bg-[#315c45] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#294936] disabled:cursor-not-allowed disabled:opacity-50'
+                            >
+                                {officerActionId === officer._id
+                                    ? 'Processing...'
+                                    : 'Approve'}
+                            </button>
+                        )}
+
+                        {officer.approvalStatus !== 'REJECTED' && (
+                            <button
+                                onClick={() => handleOfficerApproval(
+                                    officer._id,
+                                    'REJECTED'
+                                )}
+                                disabled={officerActionId === officer._id}
+                                className='flex-1 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50'
+                            >
+                                Reject
+                            </button>
+                        )}
+                    </div>
+                </div>
+            ))}
+        </div>
+    )}
+</section>
 
           {/* Incident Status and Data Health */}
           <section className='grid gap-6 xl:grid-cols-3'>

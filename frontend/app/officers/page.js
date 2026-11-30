@@ -1,83 +1,71 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Sidebar from "../components/Sidebar";
 
-const officersData = [
-  {
-    id: "OFF001",
-    name: "Rahul Sharma",
-    email: "rahul.sharma@ecotrack.com",
-    state: "Punjab",
-    district: "Ludhiana",
-    phone: "+91 98765 43210",
-    assigned: 24,
-    resolved: 18,
-    status: "Active",
-  },
-  {
-    id: "OFF002",
-    name: "Priya Verma",
-    email: "priya.verma@ecotrack.com",
-    state: "Haryana",
-    district: "Karnal",
-    phone: "+91 98765 12340",
-    assigned: 18,
-    resolved: 15,
-    status: "Active",
-  },
-  {
-    id: "OFF003",
-    name: "Amit Kumar",
-    email: "amit.kumar@ecotrack.com",
-    state: "Uttar Pradesh",
-    district: "Meerut",
-    phone: "+91 98765 67890",
-    assigned: 21,
-    resolved: 12,
-    status: "Active",
-  },
-  {
-    id: "OFF004",
-    name: "Neha Singh",
-    email: "neha.singh@ecotrack.com",
-    state: "Rajasthan",
-    district: "Jaipur",
-    phone: "+91 98765 24680",
-    assigned: 15,
-    resolved: 10,
-    status: "Inactive",
-  },
-  {
-    id: "OFF005",
-    name: "Vikram Patel",
-    email: "vikram.patel@ecotrack.com",
-    state: "Madhya Pradesh",
-    district: "Bhopal",
-    phone: "+91 98765 13579",
-    assigned: 19,
-    resolved: 16,
-    status: "Active",
-  },
-  {
-    id: "OFF006",
-    name: "Anjali Gupta",
-    email: "anjali.gupta@ecotrack.com",
-    state: "Uttarakhand",
-    district: "Dehradun",
-    phone: "+91 98765 11223",
-    assigned: 12,
-    resolved: 8,
-    status: "Pending",
-  },
-];
+
 
 export default function OfficersPage() {
-  const [officers, setOfficers] = useState(officersData);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [selectedOfficer, setSelectedOfficer] = useState(null);
+  const [officers, setOfficers] = useState([]);
+const [search, setSearch] = useState("");
+const [statusFilter, setStatusFilter] = useState("All");
+const [selectedOfficer, setSelectedOfficer] = useState(null);
+const [loading, setLoading] = useState(true);
+const [error, setError] = useState("");
+
+useEffect(() => {
+  const fetchOfficers = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const token = localStorage.getItem("ecotrack_token");
+
+      if (!token) {
+        throw new Error("Admin authentication token not found.");
+      }
+
+      const response = await fetch(
+        "http://localhost:5000/api/auth/officers",
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to fetch registered officers."
+        );
+      }
+
+      setOfficers(
+        (Array.isArray(result.data) ? result.data : []).map((officer) => ({
+          ...officer,
+          id: officer._id,
+          status:
+            officer.approvalStatus === "APPROVED"
+              ? "Active"
+              : officer.approvalStatus === "REJECTED"
+                ? "Inactive"
+                : "Pending",
+        }))
+      );
+    } catch (err) {
+      console.error("Officer fetch error:", err);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  fetchOfficers();
+}, []);
 
   const activeCount = officers.filter(
     (officer) => officer.status === "Active"
@@ -86,11 +74,6 @@ export default function OfficersPage() {
   const pendingCount = officers.filter(
     (officer) => officer.status === "Pending"
   ).length;
-
-  const totalAssigned = officers.reduce(
-    (total, officer) => total + officer.assigned,
-    0
-  );
 
   const filteredOfficers = useMemo(() => {
     return officers.filter((officer) => {
@@ -168,7 +151,7 @@ export default function OfficersPage() {
         </div>
 
         {/* Summary Cards */}
-        <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
           <SummaryCard
             title="Total Officers"
             value={officers.length}
@@ -188,13 +171,6 @@ export default function OfficersPage() {
             value={pendingCount}
             icon="⏳"
             description="Awaiting verification"
-          />
-
-          <SummaryCard
-            title="Assigned Incidents"
-            value={totalAssigned}
-            icon="📋"
-            description="Across all officers"
           />
         </div>
 
@@ -238,15 +214,33 @@ export default function OfficersPage() {
                 <tr className="border-b border-[#e4e3d7] text-xs uppercase tracking-wider text-[#718575]">
                   <th className="px-4 py-4">Officer</th>
                   <th className="px-4 py-4">Location</th>
-                  <th className="px-4 py-4">Contact</th>
-                  <th className="px-4 py-4">Incidents</th>
+                  <th className="px-4 py-4">Email</th>
                   <th className="px-4 py-4">Status</th>
                   <th className="px-4 py-4">Action</th>
                 </tr>
               </thead>
 
               <tbody>
-                {filteredOfficers.map((officer) => (
+                {loading ? (
+  <tr>
+    <td colSpan="5" className="px-4 py-8 text-center">
+      Loading officers...
+    </td>
+  </tr>
+) : error ? (
+  <tr>
+    <td colSpan="5" className="px-4 py-8 text-center text-red-600">
+      {error}
+    </td>
+  </tr>
+) : filteredOfficers.length === 0 ? (
+  <tr>
+    <td colSpan="5" className="px-4 py-8 text-center">
+      No officers found.
+    </td>
+  </tr>
+) : (
+                filteredOfficers.map((officer) => (
                   <tr
                     key={officer.id}
                     className="border-b border-[#eeece2] transition hover:bg-[#f2f3e9]"
@@ -277,21 +271,11 @@ export default function OfficersPage() {
                       </p>
                     </td>
 
-                    <td className="px-4 py-4">
-                      <p className="text-sm">{officer.email}</p>
-                      <p className="mt-1 text-xs text-[#829083]">
-                        {officer.phone}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-4">
-                      <p className="text-sm font-semibold">
-                        {officer.assigned} assigned
-                      </p>
-                      <p className="mt-1 text-xs text-[#718575]">
-                        {officer.resolved} resolved
-                      </p>
-                    </td>
+                  <td className="px-4 py-4">
+  <p className="break-all text-sm">
+    {officer.email}
+  </p>
+</td>
 
                     <td className="px-4 py-4">
                       <span
@@ -312,20 +296,12 @@ export default function OfficersPage() {
                       </button>
                     </td>
                   </tr>
-                ))}
+                )))
+                }
               </tbody>
             </table>
-
-            {filteredOfficers.length === 0 && (
-              <div className="py-12 text-center">
-                <p className="font-semibold text-[#294936]">
-                  No officers found
-                </p>
-                <p className="mt-1 text-sm text-[#829083]">
-                  Try changing your search or filter.
-                </p>
-              </div>
-            )}
+              
+            
           </div>
 
           <div className="mt-5 border-t border-[#e4e3d7] pt-4 text-sm text-[#718575]">
@@ -380,19 +356,12 @@ export default function OfficersPage() {
 
               <div className="space-y-4 rounded-xl bg-[#f1f0e5] p-4">
                 <Detail label="Email" value={selectedOfficer.email} />
-                <Detail label="Phone" value={selectedOfficer.phone} />
+                
                 <Detail
                   label="District"
                   value={`${selectedOfficer.district}, ${selectedOfficer.state}`}
                 />
-                <Detail
-                  label="Assigned Incidents"
-                  value={selectedOfficer.assigned}
-                />
-                <Detail
-                  label="Resolved Incidents"
-                  value={selectedOfficer.resolved}
-                />
+                
               </div>
 
               <div className="mt-6">

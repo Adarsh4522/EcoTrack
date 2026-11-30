@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 const menuItems = [
   { name: 'Dashboard', href: '/dashboard', icon: '▦' },
@@ -16,6 +16,22 @@ const menuItems = [
 export default function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+
+  const [user, setUser] = useState(null);
+
+useEffect(() => {
+  const storedUser = localStorage.getItem('ecotrack_user');
+
+  if (storedUser) {
+    setUser(JSON.parse(storedUser));
+  }
+}, []);
+
+const handleLogout = () => {
+  localStorage.removeItem('ecotrack_user');
+  localStorage.removeItem('ecotrack_token');
+  window.location.href = '/login';
+};
 
   return (
     <aside
@@ -92,6 +108,7 @@ export default function Sidebar() {
         </nav>
       </div>
 
+    
       {/* Bottom Section */}
       <div
         className={`shrink-0 border-t border-[#d5ddce] ${
@@ -112,25 +129,48 @@ export default function Sidebar() {
           </div>
         )}
 
-        {/* Admin Profile */}
+        {/* User Profile */}
         <div
           className={`flex items-center ${
             collapsed ? 'justify-center pt-3' : 'mt-5 gap-3'
           }`}
-          title={collapsed ? 'Admin User' : ''}
+          title={collapsed ? user?.name || 'User' : ''}
         >
           <div className='flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#d2dfc9] font-bold text-[#315c45]'>
-            A
+            {user?.name?.charAt(0)?.toUpperCase() || 'U'}
           </div>
 
           {!collapsed && (
-            <div>
-              <p className='text-sm font-bold text-[#354d3b]'>Admin User</p>
-              <p className='text-xs text-[#82907b]'>Administrator</p>
+            <div className='min-w-0 flex-1'>
+              <p className='truncate text-sm font-bold text-[#354d3b]'>
+                {user?.name || 'Loading...'}
+              </p>
+
+              <p className='truncate text-xs text-[#82907b]'>
+                {user?.role === 'ADMIN'
+                  ? 'Administrator'
+                  : user?.role === 'DISTRICT_OFFICER'
+                    ? 'District Officer'
+                    : 'User'}
+              </p>
             </div>
           )}
         </div>
+
+        {/* Logout */}
+        <button
+          onClick={handleLogout}
+          title='Logout'
+          aria-label='Logout'
+          className={`mt-4 flex w-full items-center rounded-lg py-3 text-sm font-semibold text-red-700 transition hover:bg-red-100 ${
+            collapsed ? 'justify-center px-2' : 'gap-3 px-4'
+          }`}
+        >
+          <span className='text-lg'>↪</span>
+          {!collapsed && <span>Logout</span>}
+        </button>
       </div>
+
     </aside>
   );
 }

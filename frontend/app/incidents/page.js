@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import Sidebar from '../components/Sidebar';
 
@@ -125,7 +125,93 @@ export default function IncidentsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [selectedIncident, setSelectedIncident] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [assignmentOfficerId, setAssignmentOfficerId] = useState('');
 
+  useEffect(() => {
+  const fetchIncidents = async () => {
+    try {
+      const token = localStorage.getItem('ecotrack_token');
+      const storedUser = localStorage.getItem('ecotrack_user');
+
+if (storedUser) {
+  setCurrentUser(JSON.parse(storedUser));
+}
+
+      if (!token) {
+        throw new Error('Authentication token not found. Please log in again.');
+      }
+
+      const response = await fetch(
+        'http://localhost:5000/api/incidents',
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Unable to fetch incidents.');
+      }
+
+      const incidentList = Array.isArray(result.data)
+        ? result.data
+        : result.data?.incidents || [];
+
+      const statusLabels = {
+        NEW_OBSERVATION: 'New',
+        PENDING_REVIEW: 'Pending Review',
+        ASSIGNED: 'Assigned',
+        UNDER_INVESTIGATION: 'Under Investigation',
+        RESOLVED: 'Resolved',
+        DISMISSED: 'Dismissed',
+      };
+
+      const formattedIncidents = incidentList.map((incident) => {
+        const reportedDate = new Date(incident.reportedAt || incident.createdAt);
+
+        return {
+  ...incident,
+
+  geoLocation: incident.location,
+
+  id: incident.incidentId,
+  location: `${incident.district}, ${incident.state}`,
+          district: incident.district,
+          date: reportedDate.toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+          time: reportedDate.toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          source: 'Incident Database',
+          confidence: 'Not Available',
+          status: statusLabels[incident.status] || incident.status,
+          backendStatus: incident.status,
+          officer: incident.assignedOfficerId
+            ? 'Officer Assigned'
+            : 'Not Assigned',
+        };
+      });
+
+      setIncidents(formattedIncidents);
+    } catch (err) {
+      console.error('Incidents API error:', err);
+      setError(err.message || 'Unable to load incidents.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  fetchIncidents();
+}, []);
   const filteredIncidents = useMemo(() => {
     return incidents.filter((incident) => {
       const searchMatch =
@@ -150,20 +236,60 @@ export default function IncidentsPage() {
     resolved: incidents.filter((item) => item.status === 'Resolved').length,
   };
 
-  function updateStatus(id, newStatus) {
-    setIncidents((current) =>
-      current.map((incident) =>
-        incident.id === id
-          ? {
-              ...incident,
-              status: newStatus,
-            }
-          : incident,
-      ),
+ async function handleWorkflowAction(action, incident, payload = {}) {
+  try {
+    const token = localStorage.getItem('ecotrack_token');
+
+    const response = await fetch(
+      `http://localhost:5000/api/incidents/${incident._id}/${action}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      }
     );
 
-    setSelectedIncident(null);
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || 'Unable to update incident.');
+    }
+
+    const statusLabels = {
+      NEW_OBSERVATION: 'New',
+      PENDING_REVIEW: 'Pending Review',
+      ASSIGNED: 'Assigned',
+      UNDER_INVESTIGATION: 'Under Investigation',
+      RESOLVED: 'Resolved',
+      DISMISSED: 'Dismissed',
+    };
+
+    const updatedStatus =
+      statusLabels[result.data?.status] || result.data?.status;
+
+    setIncidents((current) =>
+      current.map((item) =>
+        item._id === incident._id
+          ? { ...item, status: updatedStatus }
+          : item
+      )
+    );
+
+    setSelectedIncident((current) =>
+      current?._id === incident._id
+        ? { ...current, status: updatedStatus }
+        : current
+    );
+
+    alert(result.message || 'Incident updated successfully.');
+  } catch (err) {
+    console.error('Incident workflow error:', err);
+    alert(err.message || 'Unable to update incident.');
   }
+}
 
   return (
     <div className='min-h-screen bg-[#f1f0e5]'>
@@ -468,14 +594,23 @@ export default function IncidentsPage() {
 
             <div className='mt-6 grid grid-cols-2 gap-5'>
               {[
-                ['Location', selectedIncident.location],
-                ['District', selectedIncident.district],
-                ['Date', selectedIncident.date],
-                ['Time', selectedIncident.time],
-                ['Data Source', selectedIncident.source],
-                ['Confidence', selectedIncident.confidence],
-                ['Assigned Officer', selectedIncident.officer],
-              ].map(([label, value]) => (
+  ['Location', selectedIncident.location],
+  ['District', selectedIncident.district],
+  ['State', selectedIncident.state],
+  ['Category', selectedIncident.category],
+  ['Priority', selectedIncident.priority],
+  ['Date', selectedIncident.date],
+  ['Time', selectedIncident.time],
+  ['Data Source', selectedIncident.source],
+  ['Confidence', selectedIncident.confidence],
+  ['Assigned Officer ID', selectedIncident.assignedOfficerId || 'Not Assigned'],
+  [
+  'Coordinates',
+  selectedIncident.geoLocation?.coordinates
+    ? `${selectedIncident.geoLocation.coordinates[1]}, ${selectedIncident.geoLocation.coordinates[0]}`
+    : 'Not Available',
+],
+].map(([label, value]) => (
                 <div key={label}>
                   <p className='text-xs text-[#929b87]'>{label}</p>
                   <p className='mt-1 text-sm font-semibold text-[#344e3c]'>
@@ -492,38 +627,89 @@ export default function IncidentsPage() {
               </div>
             </div>
 
-            <div className='mt-7 border-t border-[#e1e2d4] pt-5'>
-              <label
-                htmlFor='incident-status'
-                className='mb-2 block text-sm font-bold text-[#344e3c]'
-              >
-                Update Incident Status
-              </label>
+             <div className='mt-6 space-y-4'>
+  <div>
+    <p className='text-xs text-[#929b87]'>Incident Description</p>
+    <p className='mt-1 text-sm leading-6 text-[#344e3c]'>
+      {selectedIncident.description || 'No description available.'}
+    </p>
+  </div>
 
-              <select
-                id='incident-status'
-                value={selectedIncident.status}
-                onChange={(e) =>
-                  updateStatus(selectedIncident.id, e.target.value)
-                }
-                className='w-full rounded-xl border border-[#dce2d3] bg-[#f4f2e7] px-4 py-3 text-sm text-[#52664f] outline-none focus:border-[#719263]'
-              >
-                {statusOptions
-                  .filter((status) => status !== 'All Status')
-                  .map((status) => (
-                    <option
-                      key={status}
-                      value={status}
-                    >
-                      {status}
-                    </option>
-                  ))}
-              </select>
+  {selectedIncident.resolutionReason && (
+    <div>
+      <p className='text-xs text-[#929b87]'>Resolution Reason</p>
+      <p className='mt-1 text-sm text-[#344e3c]'>
+        {selectedIncident.resolutionReason}
+      </p>
+    </div>
+  )}
 
-              <p className='mt-2 text-xs text-[#929b87]'>
-                This currently updates the page's local sample data only.
-              </p>
-            </div>
+  {selectedIncident.dismissalReason && (
+    <div>
+      <p className='text-xs text-[#929b87]'>Dismissal Reason</p>
+      <p className='mt-1 text-sm text-[#344e3c]'>
+        {selectedIncident.dismissalReason}
+      </p>
+    </div>
+  )}
+</div> 
+
+<div className='mt-7 border-t border-[#e1e2d4] pt-5'>
+  <h4 className='text-sm font-bold text-[#344e3c]'>
+    Incident Workflow Actions
+  </h4>
+
+  {currentUser?.role === 'ADMIN' && (
+    <div className='mt-4 space-y-4'>
+      {selectedIncident.backendStatus === 'NEW_OBSERVATION' && (
+        <button
+          onClick={() =>
+            handleWorkflowAction('review', selectedIncident)
+          }
+          className='w-full rounded-xl bg-[#315c45] py-3 text-sm font-bold text-white hover:bg-[#264a36]'
+        >
+          Review Incident
+        </button>
+      )}
+
+      {selectedIncident.backendStatus === 'PENDING_REVIEW' && (
+        <>
+          <input
+            type='text'
+            value={assignmentOfficerId}
+            onChange={(e) => setAssignmentOfficerId(e.target.value)}
+            placeholder='Enter District Officer ID'
+            className='w-full rounded-xl border border-[#dce2d3] bg-[#f4f2e7] px-4 py-3 text-sm text-[#52664f] outline-none focus:border-[#719263]'
+          />
+
+          <button
+            disabled={!assignmentOfficerId.trim()}
+            onClick={() =>
+              handleWorkflowAction('assign', selectedIncident, {
+                officerId: assignmentOfficerId.trim(),
+              })
+            }
+            className='w-full rounded-xl bg-[#315c45] py-3 text-sm font-bold text-white hover:bg-[#264a36] disabled:cursor-not-allowed disabled:opacity-50'
+          >
+            Assign to Officer
+          </button>
+        </>
+      )}
+    </div>
+  )}
+
+  {currentUser?.role === 'DISTRICT_OFFICER' && (
+    <p className='mt-3 text-sm text-[#82907b]'>
+      Officer workflow actions will be available here.
+    </p>
+  )}
+
+  {!currentUser && (
+    <p className='mt-3 text-sm text-[#82907b]'>
+      Loading user permissions...
+    </p>
+  )}
+</div>
 
             <button
               onClick={() => setSelectedIncident(null)}
